@@ -32,7 +32,7 @@
       <ul class="list-group list-group-flush">
         {% for h in object.historico.all %}
           <li class="list-group-item d-flex justify-content-between">
-            <span class="badge status-{{ o.status }}">{{ o.get_status_display }}</span>
+            <span class="badge status-{{ h.status }}">{{ h.get_status_display }}</span>
             <span class="text-muted">{{ h.data|date:"d/m/Y H:i" }}</span>
           </li>
         {% empty %}
