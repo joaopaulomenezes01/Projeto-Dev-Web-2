@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
@@ -45,6 +46,9 @@ class OrdemServico(models.Model):
         PRONTO = "pronto", "Pronto para retirada"
         CONCLUIDA = "concluida", "Concluída"
 
+    ATIVOS = (Status.ABERTA, Status.EM_ANDAMENTO, Status.AGUARDANDO_PECA)
+    LIMITE_ATIVAS_POR_MECANICO = 5
+
     veiculo = models.ForeignKey(Veiculo, on_delete=models.CASCADE, related_name="ordens")
     mecanico = models.ForeignKey(Mecanico, on_delete=models.CASCADE, related_name="ordens")
     descricao = models.TextField("descrição do serviço")
@@ -60,6 +64,23 @@ class OrdemServico(models.Model):
 
     def __str__(self):
         return f"Ordem #{self.pk:04d}"
+
+    def clean(self):
+        erros = {}
+        if self.pk:
+            anterior = OrdemServico.objects.filter(pk=self.pk).values_list("status", flat=True).first()
+            if anterior == self.Status.CONCLUIDA and self.status != anterior:
+                erros["status"] = "Uma ordem concluída não pode ser reaberta."
+        if self.status in (self.Status.PRONTO, self.Status.CONCLUIDA) and not self.valor_estimado:
+            erros["valor_estimado"] = "Informe o valor antes de marcar a ordem como pronta ou concluída."
+        if self.status in self.ATIVOS:
+            ativas = OrdemServico.objects.filter(status__in=self.ATIVOS).exclude(pk=self.pk)
+            if self.veiculo_id and ativas.filter(veiculo_id=self.veiculo_id).exists():
+                erros["veiculo"] = "Este veículo já tem uma ordem ativa."
+            if self.mecanico_id and ativas.filter(mecanico_id=self.mecanico_id).count() >= self.LIMITE_ATIVAS_POR_MECANICO:
+                erros["mecanico"] = f"Este mecânico já tem {self.LIMITE_ATIVAS_POR_MECANICO} ordens ativas."
+        if erros:
+            raise ValidationError(erros)
 
     def save(self, *args, **kwargs):
         if self.status == self.Status.CONCLUIDA and not self.data_conclusao:
