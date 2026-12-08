@@ -19,6 +19,13 @@
       <a class="nav-link" href="{% url 'ordemservico_lista' %}">Ordens</a>
       <a class="nav-link" href="{% url 'notificacao_lista' %}">Notificações</a>
     </div>
+    {% if user.is_authenticated %}
+    <form method="post" action="{% url 'logout' %}" class="ms-auto d-flex align-items-center gap-2 mb-0">
+      {% csrf_token %}
+      <span class="navbar-text">{{ user.username }}</span>
+      <button class="btn btn-sm btn-outline-light">Sair</button>
+    </form>
+    {% endif %}
   </div>
 </nav>
 <main class="container pb-5">
