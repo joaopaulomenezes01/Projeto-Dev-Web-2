@@ -1,5 +1,6 @@
 from unittest import mock
 
+from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
@@ -8,6 +9,8 @@ from .models import Cliente, HistoricoOrdem, Mecanico, OrdemServico, Veiculo
 
 class FluxoOficinaTests(TestCase):
     def setUp(self):
+        self.usuario = User.objects.create_user("atendente", password="senha-de-teste")
+        self.client.force_login(self.usuario)
         self.cliente = Cliente.objects.create(nome="Maria Souza", telefone="8199999-0000")
         self.veiculo = Veiculo.objects.create(
             cliente=self.cliente, placa="ABC1D23", marca="Fiat", modelo="Uno", ano=2012
