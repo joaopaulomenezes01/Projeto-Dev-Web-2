@@ -114,3 +114,45 @@ class FluxoOficinaTests(TestCase):
         r = self.client.get(reverse("ordemservico_detalhe", args=[ordem.pk]))
         self.assertContains(r, "Histórico")
         self.assertContains(r, "Aberta")
+
+
+class AutenticacaoTests(TestCase):
+    def test_visitante_e_enviado_para_o_login(self):
+        r = self.client.get(reverse("cliente_lista"))
+        self.assertRedirects(r, f"{reverse('login')}?next={reverse('cliente_lista')}")
+
+    def test_visitante_nao_cria_nem_exclui(self):
+        r = self.client.post(reverse("cliente_criar"), {"nome": "Intruso"})
+        self.assertEqual(r.status_code, 302)
+        self.assertFalse(Cliente.objects.filter(nome="Intruso").exists())
+
+    def test_login_com_senha_correta_abre_o_sistema(self):
+        User.objects.create_user("atendente", password="senha-de-teste")
+        r = self.client.post(
+            reverse("login"),
+            {"username": "atendente", "password": "senha-de-teste"},
+        )
+        self.assertRedirects(r, reverse("home"), fetch_redirect_response=False)
+
+    def test_login_com_senha_errada_mostra_erro(self):
+        User.objects.create_user("atendente", password="senha-de-teste")
+        r = self.client.post(
+            reverse("login"),
+            {"username": "atendente", "password": "errada"},
+        )
+        self.assertContains(r, "Usuário ou senha incorretos")
+
+    def test_sair_encerra_a_sessao(self):
+        usuario = User.objects.create_user("atendente", password="senha-de-teste")
+        self.client.force_login(usuario)
+        self.client.post(reverse("logout"))
+        r = self.client.get(reverse("cliente_lista"))
+        self.assertEqual(r.status_code, 302)
+
+
+class AdminTests(TestCase):
+    def test_admin_continua_com_login_proprio(self):
+        r = self.client.get("/admin/")
+        self.assertEqual(r.status_code, 302)
+        self.assertIn("/admin/login/", r["Location"])
+        self.assertEqual(self.client.get("/admin/login/").status_code, 200)
