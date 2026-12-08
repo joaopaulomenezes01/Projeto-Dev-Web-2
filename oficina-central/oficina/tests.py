@@ -1,6 +1,7 @@
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 
@@ -156,3 +157,101 @@ class AdminTests(TestCase):
         self.assertEqual(r.status_code, 302)
         self.assertIn("/admin/login/", r["Location"])
         self.assertEqual(self.client.get("/admin/login/").status_code, 200)
+
+
+class RegrasDeNegocioTests(TestCase):
+    def setUp(self):
+        self.usuario = User.objects.create_user("atendente", password="senha-de-teste")
+        self.client.force_login(self.usuario)
+        self.cliente = Cliente.objects.create(nome="Maria Souza", telefone="8199999-0000")
+        self.veiculo = Veiculo.objects.create(
+            cliente=self.cliente, placa="ABC1D23", marca="Fiat", modelo="Uno", ano=2012
+        )
+        self.mecanico = Mecanico.objects.create(nome="Carlos")
+
+    def criar(self, veiculo=None, mecanico=None, **extra):
+        dados = {
+            "veiculo": veiculo or self.veiculo,
+            "mecanico": mecanico or self.mecanico,
+            "descricao": "Serviço de manutenção",
+            "valor_estimado": 100,
+        }
+        dados.update(extra)
+        with mock.patch("oficina.signals.publicar_evento"):
+            return OrdemServico.objects.create(**dados)
+
+    def test_ordem_concluida_nao_pode_ser_reaberta(self):
+        ordem = self.criar(status=OrdemServico.Status.CONCLUIDA)
+        ordem.status = OrdemServico.Status.ABERTA
+        with self.assertRaises(ValidationError) as contexto:
+            ordem.full_clean()
+        self.assertIn("status", contexto.exception.message_dict)
+
+    def test_pronta_ou_concluida_exige_valor(self):
+        for status in (OrdemServico.Status.PRONTO, OrdemServico.Status.CONCLUIDA):
+            with self.subTest(status=status):
+                ordem = self.criar(status=status, valor_estimado=0)
+                with self.assertRaises(ValidationError) as contexto:
+                    ordem.full_clean()
+                self.assertIn("valor_estimado", contexto.exception.message_dict)
+
+    def test_veiculo_nao_pode_ter_duas_ordens_ativas(self):
+        self.criar()
+        segunda = self.criar()
+        with self.assertRaises(ValidationError) as contexto:
+            segunda.full_clean()
+        self.assertIn("veiculo", contexto.exception.message_dict)
+
+    def test_veiculo_pode_ter_nova_ordem_apos_conclusao(self):
+        ordem = self.criar()
+        ordem.status = OrdemServico.Status.CONCLUIDA
+        ordem.save()
+        nova = OrdemServico(
+            veiculo=self.veiculo,
+            mecanico=self.mecanico,
+            descricao="Novo serviço",
+            valor_estimado=100,
+        )
+        nova.full_clean()
+
+    def test_mecanico_tem_limite_de_cinco_ordens_ativas(self):
+        for indice in range(5):
+            veiculo = Veiculo.objects.create(
+                cliente=self.cliente,
+                placa=f"XYZ{indice:04d}",
+                marca="Fiat",
+                modelo="Uno",
+                ano=2012,
+            )
+            self.criar(veiculo=veiculo)
+        sexto_veiculo = Veiculo.objects.create(
+            cliente=self.cliente,
+            placa="XYZ0005",
+            marca="Fiat",
+            modelo="Uno",
+            ano=2012,
+        )
+        sexta = self.criar(veiculo=sexto_veiculo)
+        with self.assertRaises(ValidationError) as contexto:
+            sexta.full_clean()
+        self.assertIn("mecanico", contexto.exception.message_dict)
+
+    def test_editar_ordem_ativa_nao_conflita_com_ela_mesma(self):
+        ordem = self.criar()
+        ordem.full_clean()
+
+    def test_tela_mostra_erro_de_veiculo_com_ordem_ativa(self):
+        self.criar()
+        resposta = self.client.post(
+            reverse("ordemservico_criar"),
+            {
+                "veiculo": self.veiculo.pk,
+                "mecanico": self.mecanico.pk,
+                "descricao": "Outro serviço",
+                "status": OrdemServico.Status.ABERTA,
+                "valor_estimado": "100.00",
+            },
+        )
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, "Este veículo já tem uma ordem ativa")
+        self.assertEqual(OrdemServico.objects.count(), 1)
