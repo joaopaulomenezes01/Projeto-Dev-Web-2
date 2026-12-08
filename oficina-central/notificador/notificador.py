@@ -6,6 +6,8 @@ import pika
 import pymysql
 
 RABBITMQ_HOST = os.environ.get("RABBITMQ_HOST", "localhost")
+RABBITMQ_USER = os.environ.get("RABBITMQ_USER", "guest")
+RABBITMQ_PASSWORD = os.environ.get("RABBITMQ_PASSWORD", "guest")
 RABBITMQ_FILA = os.environ.get("RABBITMQ_FILA", "ordens_eventos")
 
 DB = dict(
@@ -63,7 +65,12 @@ def ao_receber(canal, metodo, propriedades, corpo):
 def main():
     while True:
         try:
-            conexao = pika.BlockingConnection(pika.ConnectionParameters(host=RABBITMQ_HOST))
+            conexao = pika.BlockingConnection(
+                pika.ConnectionParameters(
+                    host=RABBITMQ_HOST,
+                    credentials=pika.PlainCredentials(RABBITMQ_USER, RABBITMQ_PASSWORD),
+                )
+            )
             canal = conexao.channel()
             canal.queue_declare(queue=RABBITMQ_FILA, durable=True)
             canal.basic_qos(prefetch_count=1)

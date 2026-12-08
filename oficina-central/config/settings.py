@@ -145,6 +145,8 @@ MAILERS = {
 }
 
 RABBITMQ_HOST = os.environ.get("RABBITMQ_HOST", "localhost")
+RABBITMQ_USER = os.environ.get("RABBITMQ_USER", "guest")
+RABBITMQ_PASSWORD = os.environ.get("RABBITMQ_PASSWORD", "guest")
 RABBITMQ_FILA = os.environ.get("RABBITMQ_FILA", "ordens_eventos")
 
 LOGIN_URL = "login"
