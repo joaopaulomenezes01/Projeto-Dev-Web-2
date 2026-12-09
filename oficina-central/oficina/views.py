@@ -1,5 +1,6 @@
+from django.core.cache import cache
+from django.db.models import Count, Q
 from django.urls import reverse
-from django.db.models import Q
 from django.views.generic import CreateView, DeleteView, ListView, UpdateView, DetailView
 
 from .forms import ClienteForm, MecanicoForm, OrdemForm, VeiculoForm
@@ -99,6 +100,19 @@ class OrdemLista(ListView):
         contexto["status_choices"] = OrdemServico.Status.choices
         contexto["q"] = self.request.GET.get("q", "")
         contexto["status_atual"] = self.request.GET.get("status", "")
+        contagens_status = cache.get("ordens_por_status")
+        if contagens_status is None:
+            contagens_status = {status: 0 for status, _ in OrdemServico.Status.choices}
+            contagens_status.update(
+                {
+                    item["status"]: item["total"]
+                    for item in OrdemServico.objects.values("status").annotate(
+                        total=Count("id")
+                    )
+                }
+            )
+            cache.set("ordens_por_status", contagens_status, 60)
+        contexto["contagens_status"] = contagens_status
         return contexto
 
 

@@ -23,6 +23,14 @@
   </div>
 </form>
 
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+  <span class="badge status-aberta">Aberta: {{ contagens_status.aberta }}</span> ·
+  <span class="badge status-em_andamento">Em andamento: {{ contagens_status.em_andamento }}</span> ·
+  <span class="badge status-aguardando_peca">Aguardando peça: {{ contagens_status.aguardando_peca }}</span> ·
+  <span class="badge status-pronto">Pronto para retirada: {{ contagens_status.pronto }}</span> ·
+  <span class="badge status-concluida">Concluída: {{ contagens_status.concluida }}</span>
+</div>
+
 <table class="table table-striped align-middle">
   <thead>
     <tr><th>Nº</th><th>Veículo</th><th>Cliente</th><th>Mecânico</th><th>Status</th><th>Valor</th><th>Abertura</th><th></th></tr>
