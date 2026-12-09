@@ -1,8 +1,9 @@
 from unittest import mock
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from .models import Cliente, HistoricoOrdem, Mecanico, OrdemServico, Veiculo
@@ -255,3 +256,60 @@ class RegrasDeNegocioTests(TestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertContains(resposta, "Este veículo já tem uma ordem ativa")
         self.assertEqual(OrdemServico.objects.count(), 1)
+
+
+@override_settings(
+    CACHES={
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "testes-cache-ordens",
+        }
+    }
+)
+class CacheOrdensTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        usuario = User.objects.create_user("atendente", password="senha-de-teste")
+        self.client.force_login(usuario)
+
+    def test_lista_cria_chave_de_cache(self):
+        resposta = self.client.get(reverse("ordemservico_lista"))
+        self.assertEqual(resposta.status_code, 200)
+        self.assertIsNotNone(cache.get("ordens_por_status"))
+
+    def test_mudar_status_invalida_cache_e_lista_atualiza_contagem(self):
+        cliente = Cliente.objects.create(nome="Maria Souza")
+        veiculo = Veiculo.objects.create(
+            cliente=cliente, placa="ABC1D23", marca="Fiat", modelo="Uno", ano=2012
+        )
+        mecanico = Mecanico.objects.create(nome="Carlos")
+        with mock.patch("oficina.signals.publicar_evento"):
+            ordem = OrdemServico.objects.create(
+                veiculo=veiculo,
+                mecanico=mecanico,
+                descricao="Troca de óleo",
+                valor_estimado=100,
+            )
+
+        self.client.get(reverse("ordemservico_lista"))
+        self.assertIsNotNone(cache.get("ordens_por_status"))
+
+        ordem.status = OrdemServico.Status.PRONTO
+        with mock.patch("oficina.signals.publicar_evento"):
+            with self.captureOnCommitCallbacks(execute=True):
+                ordem.save()
+
+        self.assertIsNone(cache.get("ordens_por_status"))
+        resposta = self.client.get(reverse("ordemservico_lista"))
+        self.assertEqual(
+            resposta.context["contagens_status"][OrdemServico.Status.PRONTO], 1
+        )
+
+    def test_contadores_incluem_status_sem_ordens(self):
+        resposta = self.client.get(reverse("ordemservico_lista"))
+        contagens = resposta.context["contagens_status"]
+        self.assertEqual(
+            set(contagens),
+            {status for status, _ in OrdemServico.Status.choices},
+        )
+        self.assertTrue(all(contagem == 0 for contagem in contagens.values()))
