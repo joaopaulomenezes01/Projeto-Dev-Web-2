@@ -101,6 +101,9 @@ Os padrões já funcionam com o `docker-compose.yml`. Para mudar, use variáveis
 | `RABBITMQ_HOST` | `localhost` |
 | `RABBITMQ_FILA` | `ordens_eventos` |
 
+Para usar o Redis do Compose no desenvolvimento local, configure
+`REDIS_URL=redis://127.0.0.1:6379/1`. Sem essa variável, o sistema usa cache em memória.
+
 ## Testes
 
 ```

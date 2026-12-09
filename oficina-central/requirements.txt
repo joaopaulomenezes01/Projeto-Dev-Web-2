@@ -6,6 +6,7 @@ gunicorn==27.0.1
 pika==1.4.4
 pycparser==3.11
 PyMySQL==1.2.3
+redis==8.2.0
 sqlparse==0.6.0
 tzdata==2026.5
 whitenoise==6.12.0
