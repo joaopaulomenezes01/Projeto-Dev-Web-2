@@ -47,6 +47,7 @@ oficina-central/
   requirements.txt     dependências do Python
   manage.py
 .github/workflows/ci.yml  integração contínua (na raiz do repositório)
+.github/workflows/deploy.yml  deploy na EC2 (na raiz do repositório)
 ```
 
 ## Como funciona o fluxo
@@ -68,11 +69,22 @@ oficina-central/
 
 ```mermaid
 flowchart LR
-    Navegador -->|HTTP| Django["Django + Gunicorn"]
+    GitHub["GitHub Actions: CI"] -->|CI concluída com sucesso na main| Deploy["Workflow Deploy"]
+    Deploy -->|SSH: git pull e docker compose up --build -d| EC2
+    subgraph EC2["AWS EC2: Ubuntu 24.04, us-east-1"]
+      subgraph Containers["Docker Compose de produção"]
+        Django["web: Django + Gunicorn + WhiteNoise"]
+        MySQL["mysql"]
+        RabbitMQ["rabbitmq"]
+        Redis["redis"]
+        Notificador["notificador"]
+      end
+    end
+    Navegador -->|HTTP na porta 80| Django
     Django -->|consultas e gravações| MySQL
     Django -->|leitura e atualização do cache| Redis
     Django -->|publica eventos de ordens| RabbitMQ
-    RabbitMQ -->|consome eventos| Notificador
+    RabbitMQ -->|consome eventos de ordens| Notificador
     Notificador -->|grava notificações| MySQL
 ```
 
@@ -182,9 +194,30 @@ python manage.py test
 
 Os testes usam um banco temporário (o MySQL do Docker precisa estar de pé) e não precisam do RabbitMQ.
 
-## Integração contínua
+## Deploy em nuvem (AWS EC2)
 
-O workflow `.github/workflows/ci.yml` é executado em `push` e `pull_request`. Ele configura Python 3.13 e MySQL 8, instala `oficina-central/requirements.txt`, coleta os arquivos estáticos necessários ao manifesto do WhiteNoise e executa `manage.py check` e `manage.py test`. Não há workflow de deploy.
+A aplicação roda em uma instância EC2 com Ubuntu 24.04 na região `us-east-1`, associada a um IP elástico. O site está acessível em http://50.16.57.20.
+
+O arquivo `oficina-central/docker-compose.prod.yml` sobe estes containers no servidor:
+
+- `mysql`: banco de dados, com os dados persistidos no volume `mysql_data`.
+- `rabbitmq`: fila de eventos.
+- `redis`: cache.
+- `web`: aplicação Django servida por Gunicorn, com arquivos estáticos via WhiteNoise; a porta 80 do servidor é mapeada para a porta 8000 do container.
+- `notificador`: microsserviço que consome eventos do RabbitMQ.
+
+### CI/CD
+
+1. O workflow `.github/workflows/ci.yml` roda nos eventos `push` e `pull_request`, incluindo pushes na `main`. Ele instala as dependências, coleta os arquivos estáticos e executa `manage.py check` e `manage.py test`.
+2. Quando a execução da CI na `main` termina com sucesso, o workflow `.github/workflows/deploy.yml` conecta-se à EC2 por SSH, executa `git pull origin main` e roda `docker compose -f docker-compose.prod.yml up --build -d`. O workflow também pode ser iniciado manualmente (`workflow_dispatch`).
+
+### Configuração e secrets
+
+As variáveis de ambiente da aplicação ficam no arquivo `.env` do servidor; `oficina-central/.env.example` serve como modelo. O `.env` não é versionado. O deploy usa os secrets `EC2_HOST`, `EC2_USER` e `EC2_SSH_KEY`, configurados no GitHub. Não armazene valores de secrets, senhas ou chaves no repositório.
+
+### Observação sobre o ambiente
+
+O projeto usa o AWS Academy Learner Lab, que desliga a instância ao fim de cada sessão. Para acessar a aplicação, inicie o lab e ligue a instância EC2. Os containers voltam a subir por causa da política `restart: always`, e os dados persistem no volume do MySQL.
 
 ## Observações
 
